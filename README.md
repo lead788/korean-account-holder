@@ -192,7 +192,6 @@ listBankCodes() 로 코드와 은행명을 받을 수 있습니다. bank_name �
 | 패키지 | npm | GitHub |
 | --- | --- | --- |
 | korean-id-verify | [npm](https://www.npmjs.com/package/korean-id-verify) | [GitHub](https://github.com/lead788/korean-id-verify) |
-| korean-biz-status | [npm](https://www.npmjs.com/package/korean-biz-status) | [GitHub](https://github.com/lead788/korean-biz-status) |
 
 ## 링크
 
