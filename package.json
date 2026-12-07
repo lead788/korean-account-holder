@@ -54,6 +54,6 @@
   },
   "sideEffects": false,
   "bin": {
-    "korean-account-holder": "./bin/cli.cjs"
+    "korean-account-holder": "bin/cli.cjs"
   }
 }
