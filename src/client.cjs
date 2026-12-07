@@ -39,20 +39,71 @@ function fillPath(template, input) {
 	return { path: filled, body: rest };
 }
 
+// 파일 입력(Buffer·Uint8Array·Blob·{ path })이 하나라도 있으면 multipart/form-data 로 보낸다.
+function isFileLike(v) {
+	return !!v && (Buffer.isBuffer(v) || v instanceof Uint8Array || (typeof Blob !== 'undefined' && v instanceof Blob) || (typeof v === 'object' && typeof v.path === 'string' && !Array.isArray(v)));
+}
+function buildForm(body) {
+	const form = new FormData();
+	for (const name of Object.keys(body)) {
+		const v = body[name];
+		if (v === undefined || v === null) continue;
+		if (isFileLike(v)) {
+			if (typeof v === 'object' && typeof v.path === 'string' && !(v instanceof Uint8Array) && !(typeof Blob !== 'undefined' && v instanceof Blob)) {
+				const nodePath = require('path');
+				const bytes = require('fs').readFileSync(v.path);
+				form.append(name, new Blob([bytes]), v.filename || nodePath.basename(v.path));
+			} else {
+				form.append(name, v instanceof Blob ? v : new Blob([v]), 'upload');
+			}
+		} else if (typeof v === 'object') {
+			form.append(name, JSON.stringify(v));
+		} else {
+			form.append(name, String(v));
+		}
+	}
+	return form;
+}
+function toQuery(body) {
+	const q = new URLSearchParams();
+	for (const name of Object.keys(body)) {
+		const v = body[name];
+		if (v === undefined || v === null) continue;
+		q.append(name, typeof v === 'object' ? JSON.stringify(v) : String(v));
+	}
+	const text = q.toString();
+	return text ? '?' + text : '';
+}
+
+// 응답 상태값 해석(간편 승인형 상품): 대기 중 상태는 오류가 아니고, 실패·만료·거부는 오류다.
+const WAITING_STATUS = ['AUTH_REQUESTED', 'AUTH_WAITING', 'AUTH_COMPLETED', 'COLLECTING', 'PENDING'];
+const DONE_STATUS = ['SUCCESS', 'PARTIAL_SUCCESS', 'VERIFIED'];
+const FAILED_STATUS = ['FAILED', 'AUTH_EXPIRED', 'AUTH_REJECTED'];
+function statusOf(data) {
+	return data && typeof data.status === 'string' ? data.status.toUpperCase() : '';
+}
+
 async function request(def, input, options) {
 	const opts = options || {};
 	const key = resolveKey(opts);
 	const base = String(opts.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
 	const filled = fillPath(def.path, input || {});
-	const url = base + filled.path + (opts.test ? '/test' : '');
+	const method = def.method || 'POST';
+	const url = base + filled.path + (opts.test ? '/test' : '') + (method === 'GET' ? toQuery(filled.body) : '');
+	const hasFile = Object.keys(filled.body).some(function (k) { return isFileLike(filled.body[k]); });
+	const headers = { Authorization: 'Bearer ' + key, Accept: 'application/json, application/pdf' };
+	let payload;
+	if (method !== 'GET') {
+		if (hasFile) { payload = buildForm(filled.body); } else { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(filled.body); }
+	}
 	const controller = new AbortController();
 	const timer = setTimeout(function () { controller.abort(); }, opts.timeoutMs || DEFAULT_TIMEOUT_MS);
 	let res;
 	try {
 		res = await fetch(url, {
-			method: def.method || 'POST',
-			headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json, application/pdf' },
-			body: (def.method || 'POST') === 'GET' ? undefined : JSON.stringify(filled.body),
+			method: method,
+			headers: headers,
+			body: payload,
 			signal: controller.signal
 		});
 	} catch (e) {
@@ -71,10 +122,12 @@ async function request(def, input, options) {
 	let json = null;
 	try { json = await res.json(); } catch (e) { json = null; }
 	const data = json && (json.data || json.result);
-	const failed = !res.ok || (data && (data.error || data.success === 0)) || (json && json.api && json.api.success === false);
+	const status = statusOf(data);
+	const okStatus = WAITING_STATUS.indexOf(status) >= 0 || DONE_STATUS.indexOf(status) >= 0;
+	const failed = !res.ok || (data && (data.error || (data.success === 0 && !okStatus))) || FAILED_STATUS.indexOf(status) >= 0 || (json && json.api && json.api.success === false);
 	if (failed && res.status !== 202) {
-		const message = (data && (data.error || data.msg || data.message)) || (json && json.error) || ('요청이 실패했습니다. (HTTP ' + res.status + ')');
-		throw new ApickError(String(message), { status: res.status, code: (data && data.error_code) || (json && json.error_code) || null, response: json });
+		const message = (data && (data.error || data.msg || data.message || data.errorCode)) || (json && json.error) || ('요청이 실패했습니다. (HTTP ' + res.status + ')');
+		throw new ApickError(String(message), { status: res.status, code: (data && (data.error_code || data.errorCode)) || (json && json.error_code) || null, response: json });
 	}
 	if (res.status === 202) {
 		return { status: 202, waiting: true, retryAfter: Number(res.headers.get('retry-after')) || null, data: data || null, api: json && json.api };
@@ -91,7 +144,7 @@ async function pollUntilDone(fetchOnce, options) {
 	const deadline = Date.now() + (opts.waitTimeoutMs || 300000);
 	for (;;) {
 		const result = await fetchOnce();
-		const waiting = result && (result.waiting || (result.data && (result.data.status === 'waiting' || result.data.status === 'processing')));
+		const waiting = result && (result.waiting || (result.data && (result.data.status === 'waiting' || result.data.status === 'processing' || WAITING_STATUS.indexOf(statusOf(result.data)) >= 0 || result.data.resultAvailable === false)));
 		if (!waiting) return result;
 		if (Date.now() + interval > deadline) {
 			throw new ApickError('결과를 기다리는 시간이 초과되었습니다. job_id 로 나중에 다시 조회하세요.', { code: 'WAIT_TIMEOUT' });
