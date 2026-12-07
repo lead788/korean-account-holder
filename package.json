@@ -1,0 +1,59 @@
+{
+  "name": "korean-account-holder",
+  "version": "1.0.0",
+  "description": "은행과 계좌번호로 예금주명을 확인하는 Node.js 라이브러리 | Look up the account holder name of a Korean bank account from the bank and account number.",
+  "keywords": [
+    "korean",
+    "korea",
+    "bank-account",
+    "account-holder",
+    "account-verification",
+    "name-verification",
+    "kyc",
+    "fintech",
+    "apick",
+    "예금주조회",
+    "계좌실명조회",
+    "계좌인증",
+    "계좌확인",
+    "예금주확인"
+  ],
+  "license": "MIT",
+  "author": "APICK (https://apick.app)",
+  "homepage": "https://apick.app/dev_guide/account_realname?utm_source=npm&utm_medium=lib&utm_campaign=korean-account-holder",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lead788/korean-account-holder.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lead788/korean-account-holder/issues"
+  },
+  "main": "./src/index.cjs",
+  "module": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs",
+      "require": "./src/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "sideEffects": false,
+  "bin": {
+    "korean-account-holder": "./bin/cli.cjs"
+  }
+}
